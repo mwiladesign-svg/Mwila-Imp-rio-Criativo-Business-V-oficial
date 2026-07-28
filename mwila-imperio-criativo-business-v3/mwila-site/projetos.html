@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Projetos — Mwila Império Criativo Business</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div class="app">
+  <div id="sidebarSlot"></div>
+
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Gestão de trabalho</span>
+          <h1>Projetos</h1>
+          <p>Acompanhe cada projeto, o cliente associado e o estado de entrega.</p>
+        </div>
+        <button class="btn btn-gold" id="newProjectBtn"></button>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-pill"><b id="statTotal">0</b> projetos</div>
+        <div class="stat-pill"><b id="statActive">0</b> em curso</div>
+        <div class="stat-pill"><b id="statDone">0</b> concluídos</div>
+        <div class="stat-pill"><b id="statValue">0 Kz</b> em carteira</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="projectSearch" placeholder="Pesquisar por projeto ou cliente…" />
+        </div>
+        <button class="chip-filter active" data-filter="todos">Todos</button>
+        <button class="chip-filter" data-filter="Novo">Novo</button>
+        <button class="chip-filter" data-filter="Em Produção">Em Produção</button>
+        <button class="chip-filter" data-filter="Em Revisão">Em Revisão</button>
+        <button class="chip-filter" data-filter="Aguardando Cliente">Aguardando Cliente</button>
+        <button class="chip-filter" data-filter="Concluído">Concluído</button>
+        <button class="chip-filter" data-filter="Cancelado">Cancelado</button>
+      </div>
+
+      <div class="client-grid" id="projectGrid"></div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <h4 id="emptyTitle">Nenhum projeto encontrado</h4>
+        <p id="emptyText">Ajuste a pesquisa ou o filtro seleccionado.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: NOVO / EDITAR PROJETO ===================== -->
+<div class="overlay" id="projectOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="projectModalTitle">Novo projeto</h2>
+      <button class="close-x" data-close-modal></button>
+    </div>
+    <div class="modal-body">
+      <form id="projectForm">
+        <div class="form-grid">
+          <div class="field full">
+            <label>Nome do projeto *</label>
+            <input type="text" id="pjName" required placeholder="Ex: Rebranding corporativo" />
+          </div>
+          <div class="field full">
+            <label>Cliente</label>
+            <select id="pjClient">
+              <option value="">Sem cliente associado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Valor (Kz) *</label>
+            <input type="number" id="pjValue" min="0" required placeholder="Ex: 350000" />
+          </div>
+          <div class="field">
+            <label>Estado</label>
+            <select id="pjStatus">
+              <option>Novo</option>
+              <option>Em Produção</option>
+              <option>Em Revisão</option>
+              <option>Aguardando Cliente</option>
+              <option>Concluído</option>
+              <option>Cancelado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Início</label>
+            <input type="date" id="pjStart" />
+          </div>
+          <div class="field">
+            <label>Prazo</label>
+            <input type="date" id="pjDue" />
+          </div>
+          <div class="field full">
+            <label>Descrição</label>
+            <textarea id="pjDescription" placeholder="Detalhes, âmbito, entregáveis…"></textarea>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-danger-ghost" id="deleteProjectBtn" style="display:none; margin-right:auto;">Eliminar</button>
+      <button class="btn btn-outline" data-close-modal>Cancelar</button>
+      <button class="btn btn-gold" id="saveProjectBtn"><span class="btn-label">Guardar projeto</span></button>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="db.js"></script>
+<script>
+(async function(){
+  document.getElementById('sidebarSlot').outerHTML = renderSidebar('projetos');
+  document.getElementById('topbarSlot').outerHTML = renderTopbar('Pesquisar projetos…');
+  const shell = await initAppShell();
+  if(!shell) return;
+
+  document.getElementById('newProjectBtn').innerHTML = ICONS.plus + ' Novo Projeto';
+  document.querySelector('#projectOverlay .close-x').innerHTML = ICONS.x;
+
+  let PROJECTS = [];
+  let CLIENTS = [];
+  let currentFilter = 'todos';
+  let currentQuery = '';
+
+  const STATUS_PILL_MAP = { 'Novo':'warn', 'Em Produção':'warn', 'Em Revisão':'warn', 'Aguardando Cliente':'warn', 'Concluído':'ok', 'Cancelado':'bad' };
+
+  async function loadAll(){
+    try{
+      [PROJECTS, CLIENTS] = await Promise.all([ProjectsAPI.list(), ClientsAPI.list()]);
+    }catch(err){
+      showToast(err.message || 'Erro ao carregar projetos.', 'error');
+      PROJECTS = []; CLIENTS = [];
+    }
+    populateClientSelect();
+    updateStats();
+    renderGrid();
+  }
+
+  function populateClientSelect(){
+    const select = document.getElementById('pjClient');
+    select.innerHTML = '<option value="">Sem cliente associado</option>' +
+      CLIENTS.map(c => `<option value="${c.id}">${c.name}${c.company && c.company!=='—' ? ' — ' + c.company : ''}</option>`).join('');
+  }
+
+  function updateStats(){
+    document.getElementById('statTotal').textContent = PROJECTS.length;
+    document.getElementById('statActive').textContent = PROJECTS.filter(p => !['Concluído','Cancelado'].includes(p.status)).length;
+    document.getElementById('statDone').textContent = PROJECTS.filter(p => p.status === 'Concluído').length;
+    const totalValue = PROJECTS.filter(p => !['Cancelado'].includes(p.status)).reduce((s,p)=>s+Number(p.value),0);
+    document.getElementById('statValue').textContent = kz(totalValue);
+  }
+
+  function renderGrid(){
+    const term = currentQuery.trim().toLowerCase();
+    const filtered = PROJECTS.filter(p => {
+      const matchesFilter = currentFilter === 'todos' || p.status === currentFilter;
+      const matchesTerm = !term || p.name.toLowerCase().includes(term) || (p.clients?.name||'').toLowerCase().includes(term);
+      return matchesFilter && matchesTerm;
+    });
+
+    const grid = document.getElementById('projectGrid');
+    const empty = document.getElementById('emptyState');
+
+    if(PROJECTS.length === 0){
+      document.getElementById('emptyTitle').textContent = 'Ainda não há projetos';
+      document.getElementById('emptyText').textContent = 'Crie o primeiro projeto para começar a acompanhar o trabalho da empresa.';
+    } else {
+      document.getElementById('emptyTitle').textContent = 'Nenhum projeto encontrado';
+      document.getElementById('emptyText').textContent = 'Ajuste a pesquisa ou o filtro seleccionado.';
+    }
+
+    if(filtered.length === 0){
+      grid.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    grid.style.display = 'grid';
+    empty.style.display = 'none';
+
+    grid.innerHTML = filtered.map((p, i) => `
+      <div class="client-card" data-id="${p.id}" style="animation-delay:${Math.min(i,8) * 35}ms">
+        <div class="client-card-top">
+          <div class="client-avatar">${ICONS.briefcase}</div>
+          <div style="flex:1; min-width:0;">
+            <div class="client-card-name">${p.name}</div>
+            <div class="client-card-company">${p.clients ? p.clients.name : 'Sem cliente associado'}</div>
+          </div>
+          <span class="pill ${STATUS_PILL_MAP[p.status]}">${p.status}</span>
+        </div>
+        <div class="client-card-meta">
+          <div>
+            <div class="balance-label">Valor</div>
+            <div class="balance-value">${kz(p.value)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="balance-label">Prazo</div>
+            <div class="balance-value" style="font-size:12.5px;">${p.due_date ? new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-PT',{day:'2-digit',month:'short'}) : '—'}</div>
+          </div>
+        </div>
+      </div>`).join('');
+
+    grid.querySelectorAll('.client-card').forEach(card => {
+      card.addEventListener('click', () => openEditModal(PROJECTS.find(p => p.id === card.dataset.id)));
+    });
+  }
+
+  document.getElementById('projectSearch').addEventListener('input', (e) => {
+    currentQuery = e.target.value;
+    renderGrid();
+  });
+
+  document.querySelectorAll('.chip-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      renderGrid();
+    });
+  });
+
+  /* ---------- Modal: criar / editar ---------- */
+  const overlay = document.getElementById('projectOverlay');
+  const modalTitle = document.getElementById('projectModalTitle');
+  const saveBtn = document.getElementById('saveProjectBtn');
+  const deleteBtn = document.getElementById('deleteProjectBtn');
+  let editingId = null;
+
+  function openCreateModal(){
+    editingId = null;
+    modalTitle.textContent = 'Novo projeto';
+    saveBtn.querySelector('.btn-label').textContent = 'Guardar projeto';
+    deleteBtn.style.display = 'none';
+    document.getElementById('projectForm').reset();
+    document.getElementById('pjStatus').value = 'Novo';
+    overlay.classList.add('open');
+  }
+
+  function openEditModal(p){
+    if(!p) return;
+    editingId = p.id;
+    modalTitle.textContent = 'Editar projeto';
+    saveBtn.querySelector('.btn-label').textContent = 'Guardar alterações';
+    deleteBtn.style.display = 'inline-flex';
+    document.getElementById('pjName').value = p.name;
+    document.getElementById('pjClient').value = p.client_id || '';
+    document.getElementById('pjValue').value = p.value;
+    document.getElementById('pjStatus').value = p.status;
+    document.getElementById('pjStart').value = p.start_date || '';
+    document.getElementById('pjDue').value = p.due_date || '';
+    document.getElementById('pjDescription').value = p.description || '';
+    overlay.classList.add('open');
+  }
+
+  document.getElementById('newProjectBtn').addEventListener('click', openCreateModal);
+  document.querySelectorAll('[data-close-modal]').forEach(el => el.addEventListener('click', () => overlay.classList.remove('open')));
+
+  document.getElementById('saveProjectBtn').addEventListener('click', async () => {
+    const name = document.getElementById('pjName').value.trim();
+    const value = parseFloat(document.getElementById('pjValue').value);
+    if(!name){ showToast('Indique o nome do projeto.', 'error'); return; }
+    if(!value || value < 0){ showToast('Indique um valor válido.', 'error'); return; }
+
+    const fields = {
+      name,
+      client_id: document.getElementById('pjClient').value || null,
+      value,
+      status: document.getElementById('pjStatus').value,
+      start_date: document.getElementById('pjStart').value || null,
+      due_date: document.getElementById('pjDue').value || null,
+      description: document.getElementById('pjDescription').value.trim(),
+    };
+
+    saveBtn.classList.add('is-loading');
+    try{
+      if(editingId){
+        await ProjectsAPI.update(editingId, fields);
+        showToast(`Projeto "${name}" actualizado.`, 'success');
+      } else {
+        await ProjectsAPI.create(fields);
+        showToast(`Projeto "${name}" criado.`, 'success');
+      }
+      overlay.classList.remove('open');
+      await loadAll();
+    }catch(err){
+      showToast(err.message || 'Erro ao guardar projeto.', 'error');
+    }finally{
+      saveBtn.classList.remove('is-loading');
+    }
+  });
+
+  deleteBtn.addEventListener('click', async () => {
+    if(!editingId) return;
+    const p = PROJECTS.find(x => x.id === editingId);
+    if(!confirm(`Eliminar o projeto "${p?.name}"? Esta acção não pode ser desfeita.`)) return;
+    try{
+      await ProjectsAPI.remove(editingId);
+      overlay.classList.remove('open');
+      await loadAll();
+      showToast('Projeto eliminado.', 'success');
+    }catch(err){
+      showToast(err.message || 'Erro ao eliminar projeto.', 'error');
+    }
+  });
+
+  // se veio do dashboard com ?novo=1, abrir logo o modal de criação
+  if(new URLSearchParams(window.location.search).get('novo') === '1'){
+    await loadAll();
+    openCreateModal();
+  } else {
+    await loadAll();
+  }
+})();
+</script>
+</body>
+</html>

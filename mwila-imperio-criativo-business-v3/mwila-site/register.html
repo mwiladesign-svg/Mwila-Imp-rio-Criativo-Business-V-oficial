@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Criar empresa — Mwila Império Criativo Business</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div class="auth-wrap">
+  <div class="auth-card" style="max-width:440px;">
+    <div class="brand">
+      <div class="brand-mark">M</div>
+      <div class="brand-text">
+        <span class="brand-name">Mwila</span>
+        <span class="brand-sub">Império Criativo</span>
+      </div>
+    </div>
+
+    <h1>Criar nova empresa</h1>
+    <p class="subtitle">A sua empresa terá uma base de dados própria e isolada</p>
+
+    <form id="registerForm">
+      <div class="form-grid">
+        <div class="field full">
+          <label for="rCompany">Nome da empresa *</label>
+          <input type="text" id="rCompany" placeholder="Ex: Kianda Store, Lda" required />
+        </div>
+        <div class="field full">
+          <label for="rAdmin">Nome do administrador *</label>
+          <input type="text" id="rAdmin" placeholder="O seu nome completo" required />
+        </div>
+        <div class="field">
+          <label for="rEmail">Email *</label>
+          <input type="email" id="rEmail" placeholder="voce@empresa.ao" required />
+        </div>
+        <div class="field">
+          <label for="rPhone">Telefone *</label>
+          <input type="text" id="rPhone" placeholder="+244 9xx xxx xxx" required />
+        </div>
+        <div class="field full">
+          <label for="rNif">NIF <span style="color:var(--text-faint); font-weight:400;">(opcional)</span></label>
+          <input type="text" id="rNif" placeholder="Número de identificação fiscal" />
+        </div>
+        <div class="field">
+          <label for="rPass">Palavra-passe *</label>
+          <input type="password" id="rPass" placeholder="Mínimo 8 caracteres" required minlength="8" />
+        </div>
+        <div class="field">
+          <label for="rPass2">Confirmar palavra-passe *</label>
+          <input type="password" id="rPass2" placeholder="Repita a palavra-passe" required minlength="8" />
+        </div>
+      </div>
+      <p class="hint" id="registerError" style="display:none; color:var(--danger); margin-bottom:10px;"></p>
+      <button type="submit" class="btn btn-gold btn-block" style="margin-top:6px;">
+        <span class="btn-label">Criar empresa</span>
+      </button>
+    </form>
+
+    <p class="auth-footer">Já tem conta? <a href="index.html" class="link-gold">Entrar</a></p>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="db.js"></script>
+<script>
+  document.getElementById('registerForm').addEventListener('submit', async function(e){
+    e.preventDefault();
+    const pass = document.getElementById('rPass').value;
+    const pass2 = document.getElementById('rPass2').value;
+    const errEl = document.getElementById('registerError');
+
+    if(pass !== pass2){
+      errEl.textContent = 'As palavras-passe não coincidem.';
+      errEl.style.display = 'block';
+      return;
+    }
+    errEl.style.display = 'none';
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.classList.add('is-loading');
+    btn.insertAdjacentHTML('beforeend', '<span class="spinner"></span>');
+
+    try{
+      const data = await Auth.signUp({
+        email: document.getElementById('rEmail').value.trim(),
+        password: pass,
+        companyName: document.getElementById('rCompany').value.trim(),
+        companyNif: document.getElementById('rNif').value.trim(),
+        fullName: document.getElementById('rAdmin').value.trim(),
+        phone: document.getElementById('rPhone').value.trim(),
+      });
+
+      if(data.session){
+        window.location.href = 'dashboard.html';
+      } else {
+        errEl.textContent = 'Conta criada! Verifique o seu email para confirmar antes de entrar.';
+        errEl.style.color = 'var(--success)';
+        errEl.style.display = 'block';
+        btn.classList.remove('is-loading');
+        btn.querySelector('.spinner')?.remove();
+        setTimeout(() => { window.location.href = 'index.html'; }, 2500);
+      }
+    }catch(err){
+      errEl.style.color = 'var(--danger)';
+      errEl.textContent = err.message === 'User already registered'
+        ? 'Já existe uma conta com este email.'
+        : (err.message || 'Não foi possível criar a conta.');
+      errEl.style.display = 'block';
+      btn.classList.remove('is-loading');
+      btn.querySelector('.spinner')?.remove();
+    }
+  });
+</script>
+</body>
+</html>

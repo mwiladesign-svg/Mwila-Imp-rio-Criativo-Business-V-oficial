@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Clientes — Mwila Império Criativo Business</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div class="app">
+  <div id="sidebarSlot"></div>
+
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Gestão de relações</span>
+          <h1>Clientes</h1>
+          <p>Perfis completos, histórico e saldo de cada cliente da empresa.</p>
+        </div>
+        <button class="btn btn-gold" id="newClientBtn"></button>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-pill"><b id="statTotal">6</b> clientes registados</div>
+        <div class="stat-pill"><b id="statActive">4</b> clientes activos</div>
+        <div class="stat-pill"><b>2</b> novos este mês</div>
+        <div class="stat-pill"><b style="color:var(--danger)" id="statDue">1</b> em atraso</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="clientSearch" placeholder="Pesquisar por nome, empresa ou email…" />
+        </div>
+        <button class="chip-filter active" data-filter="todos">Todos</button>
+        <button class="chip-filter" data-filter="ativo">Activos</button>
+        <button class="chip-filter" data-filter="atraso">Em atraso</button>
+        <button class="chip-filter" data-filter="inativo">Inactivos</button>
+      </div>
+
+      <div class="client-grid" id="clientGrid"></div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+        <h4>Nenhum cliente encontrado</h4>
+        <p>Ajuste a pesquisa ou o filtro seleccionado.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: NOVO CLIENTE ===================== -->
+<div class="overlay" id="newClientOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="clientModalTitle">Novo cliente</h2>
+      <button class="close-x" data-close-modal></button>
+    </div>
+    <div class="modal-body">
+      <form id="newClientForm">
+        <div class="form-grid">
+          <div class="field full">
+            <label>Nome *</label>
+            <input type="text" id="ncName" required placeholder="Ex: Fernanda Bumba" />
+          </div>
+          <div class="field">
+            <label>Empresa</label>
+            <input type="text" id="ncCompany" placeholder="Opcional" />
+          </div>
+          <div class="field">
+            <label>NIF</label>
+            <input type="text" id="ncNif" placeholder="Opcional" />
+          </div>
+          <div class="field">
+            <label>Telefone</label>
+            <input type="text" id="ncPhone" placeholder="+244 9xx xxx xxx" />
+          </div>
+          <div class="field">
+            <label>Email</label>
+            <input type="email" id="ncEmail" placeholder="cliente@email.com" />
+          </div>
+          <div class="field full">
+            <label>Endereço</label>
+            <input type="text" id="ncAddress" placeholder="Município, Província" />
+          </div>
+          <div class="field full">
+            <label>Observações</label>
+            <textarea id="ncNotes" placeholder="Preferências de contacto, notas internas…"></textarea>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-outline" data-close-modal>Cancelar</button>
+      <button class="btn btn-gold" id="saveClientBtn"><span class="btn-label">Guardar cliente</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== DRAWER: PERFIL DO CLIENTE ===================== -->
+<div class="drawer-overlay" id="drawerOverlay"></div>
+<div class="drawer" id="clientDrawer">
+  <div class="drawer-head">
+    <h2 id="drawerName">—</h2>
+    <button class="close-x" id="closeDrawer"></button>
+  </div>
+
+  <div class="tabs" style="margin-top:14px;">
+    <div class="tab active" data-tab="info">Informações</div>
+    <div class="tab" data-tab="projetos">Projetos</div>
+    <div class="tab" data-tab="pagamentos">Pagamentos</div>
+    <div class="tab" data-tab="anexos">Anexos</div>
+  </div>
+
+  <div class="drawer-body">
+    <div class="tab-panel" data-panel="info">
+      <div class="info-row"><span class="k">Empresa</span><span class="v" id="dCompany">—</span></div>
+      <div class="info-row"><span class="k">Telefone</span><span class="v" id="dPhone">—</span></div>
+      <div class="info-row"><span class="k">Email</span><span class="v" id="dEmail">—</span></div>
+      <div class="info-row"><span class="k">NIF</span><span class="v" id="dNif">—</span></div>
+      <div class="info-row"><span class="k">Endereço</span><span class="v" id="dAddress">—</span></div>
+      <div class="info-row"><span class="k">Cliente desde</span><span class="v" id="dSince">—</span></div>
+      <div class="info-row"><span class="k">Total facturado</span><span class="v" id="dBilled">—</span></div>
+      <div class="info-row"><span class="k">Saldo actual</span><span class="v" id="dBalance">—</span></div>
+      <div style="margin-top:16px;">
+        <div style="font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--text-faint); margin-bottom:8px;">Observações</div>
+        <p style="font-size:13px; color:var(--text-dim); line-height:1.6;" id="dNotes">—</p>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:22px;">
+        <button class="btn btn-outline btn-sm" style="flex:1;" id="editClientBtn">Editar</button>
+        <button class="btn btn-danger-ghost btn-sm" style="flex:1;" id="archiveClientBtn">Arquivar</button>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="projetos" style="display:none;">
+      <div id="dProjects"></div>
+    </div>
+
+    <div class="tab-panel" data-panel="pagamentos" style="display:none;">
+      <div id="dPayments"></div>
+      <button class="btn btn-gold btn-sm" style="width:100%; margin-top:14px;" id="addPaymentBtn">Registar pagamento</button>
+    </div>
+
+    <div class="tab-panel" data-panel="anexos" style="display:none;">
+      <div class="empty-state" style="padding:40px 10px;">
+        <h4 style="font-size:13.5px;">Sem ficheiros anexados</h4>
+        <p>Contratos, propostas e logótipos deste cliente aparecerão aqui.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: REGISTAR PAGAMENTO ===================== -->
+<div class="overlay" id="paymentOverlay">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal-head">
+      <h2 style="font-size:17px;">Registar pagamento</h2>
+      <button class="close-x" data-close-payment></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="pAmount">Valor (Kz) *</label>
+        <input type="number" id="pAmount" placeholder="Ex: 150000" min="1" />
+      </div>
+      <div class="field">
+        <label for="pMethod">Método *</label>
+        <select id="pMethod">
+          <option>Transferência</option>
+          <option>Multicaixa Express</option>
+          <option>Dinheiro</option>
+          <option>Afrimoney</option>
+          <option>Unitel Money</option>
+          <option>PayPal</option>
+          <option>Outros</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="pDate">Data</label>
+        <input type="date" id="pDate" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-outline" data-close-payment>Cancelar</button>
+      <button class="btn btn-gold" id="savePaymentBtn"><span class="btn-label">Confirmar pagamento</span></button>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="db.js"></script>
+<script>
+(async function(){
+  document.getElementById('sidebarSlot').outerHTML = renderSidebar('clientes');
+  document.getElementById('topbarSlot').outerHTML = renderTopbar('Pesquisar clientes…');
+  const shell = await initAppShell();
+  if(!shell) return;
+
+  document.getElementById('newClientBtn').innerHTML = ICONS.plus + ' Novo Cliente';
+  document.getElementById('closeDrawer').innerHTML = ICONS.x;
+  document.querySelector('#newClientOverlay .close-x').innerHTML = ICONS.x;
+  document.querySelector('#paymentOverlay .close-x').innerHTML = ICONS.x;
+  document.getElementById('pDate').valueAsDate = new Date();
+
+  const STATUS_LABEL = { ativo:'Activo', atraso:'Em atraso', inativo:'Inactivo' };
+  const STATUS_PILL = { ativo:'ok', atraso:'bad', inativo:'mute' };
+
+  let CLIENTS = [];
+  let currentFilter = 'todos';
+  let currentQuery = '';
+
+  function initials(name){
+    return name.split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+  }
+
+  function financials(c){
+    const totalBilled = (c.projects||[]).reduce((s,p)=>s+Number(p.value||0),0);
+    const totalPaid = (c.payments||[]).reduce((s,p)=>s+Number(p.amount||0),0);
+    const balance = totalPaid - totalBilled; // negativo = em dívida
+    return { totalBilled, totalPaid, balance };
+  }
+
+  async function loadClients(){
+    try{
+      CLIENTS = await ClientsAPI.list();
+    }catch(err){
+      showToast(err.message || 'Erro ao carregar clientes.', 'error');
+      CLIENTS = [];
+    }
+    updateStats();
+    renderGrid();
+    refreshDrawerIfOpen();
+  }
+
+  function renderGrid(){
+    const term = currentQuery.trim().toLowerCase();
+    const filtered = CLIENTS.filter(c => {
+      const matchesFilter = currentFilter === 'todos' || c.status === currentFilter;
+      const matchesTerm = !term || c.name.toLowerCase().includes(term) || (c.company||'').toLowerCase().includes(term) || (c.email||'').toLowerCase().includes(term);
+      return matchesFilter && matchesTerm;
+    });
+
+    const grid = document.getElementById('clientGrid');
+    const empty = document.getElementById('emptyState');
+
+    if(filtered.length === 0){
+      grid.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    grid.style.display = 'grid';
+    empty.style.display = 'none';
+
+    grid.innerHTML = filtered.map((c, i) => {
+      const { totalBilled, balance } = financials(c);
+      const balanceClass = balance < 0 ? 'due' : 'clear';
+      const balanceText = balance < 0 ? kz(Math.abs(balance)) + ' em dívida' : 'Saldo em dia';
+      return `
+        <div class="client-card" data-id="${c.id}" style="animation-delay:${Math.min(i,8) * 35}ms">
+          <div class="client-card-top">
+            <div class="client-avatar">${initials(c.name)}</div>
+            <div style="flex:1; min-width:0;">
+              <div class="client-card-name">${c.name}</div>
+              <div class="client-card-company">${c.company && c.company !== '—' ? c.company : 'Cliente particular'}</div>
+            </div>
+            <span class="pill ${STATUS_PILL[c.status]}">${STATUS_LABEL[c.status]}</span>
+          </div>
+          <div class="client-card-meta">
+            <div>
+              <div class="balance-label">Saldo</div>
+              <div class="balance-value ${balanceClass}">${balanceText}</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="balance-label">Total facturado</div>
+              <div class="balance-value">${kz(totalBilled)}</div>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    grid.querySelectorAll('.client-card').forEach(card => {
+      card.addEventListener('click', () => openDrawer(card.dataset.id));
+    });
+  }
+
+  function updateStats(){
+    document.getElementById('statTotal').textContent = CLIENTS.length;
+    document.getElementById('statActive').textContent = CLIENTS.filter(c=>c.status==='ativo').length;
+    document.getElementById('statDue').textContent = CLIENTS.filter(c=>c.status==='atraso').length;
+  }
+
+  document.getElementById('clientSearch').addEventListener('input', (e) => {
+    currentQuery = e.target.value;
+    renderGrid();
+  });
+
+  document.querySelectorAll('.chip-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      renderGrid();
+    });
+  });
+
+  /* ---------- Drawer: perfil do cliente ---------- */
+  const drawer = document.getElementById('clientDrawer');
+  const drawerOverlay = document.getElementById('drawerOverlay');
+  let openClientId = null;
+
+  function openDrawer(id){
+    const wasAlreadyOpen = openClientId === id && drawer.classList.contains('open');
+    const currentActiveTab = document.querySelector('.tab.active');
+    const activeTabKey = wasAlreadyOpen && currentActiveTab ? currentActiveTab.dataset.tab : 'info';
+    openClientId = id;
+    const c = CLIENTS.find(x => x.id === id);
+    if(!c) return;
+    const { totalBilled, balance } = financials(c);
+
+    document.getElementById('drawerName').textContent = c.name;
+    document.getElementById('dCompany').textContent = c.company || '—';
+    document.getElementById('dPhone').textContent = c.phone || '—';
+    document.getElementById('dEmail').textContent = c.email || '—';
+    document.getElementById('dNif').textContent = c.nif || '—';
+    document.getElementById('dAddress').textContent = c.address || '—';
+    document.getElementById('dSince').textContent = new Date(c.created_at).toLocaleDateString('pt-PT', { month:'short', year:'numeric' });
+    document.getElementById('dBilled').textContent = kz(totalBilled);
+    const balEl = document.getElementById('dBalance');
+    balEl.textContent = balance < 0 ? kz(Math.abs(balance)) + ' em dívida' : 'Saldo em dia';
+    balEl.style.color = balance < 0 ? 'var(--danger)' : 'var(--success)';
+    document.getElementById('dNotes').textContent = c.notes || 'Sem observações registadas.';
+
+    document.getElementById('dProjects').innerHTML = (c.projects||[]).map(p => `
+      <div class="timeline-item">
+        <div class="timeline-dot"></div>
+        <div style="flex:1;">
+          <div class="t">${p.name}</div>
+          <div class="d">${kz(p.value)}</div>
+        </div>
+        <span class="pill ${p.status==='Concluído'?'ok':(p.status==='Cancelado'?'bad':'warn')}">${p.status}</span>
+      </div>`).join('') || '<p style="color:var(--text-dim); font-size:13px;">Nenhum projeto associado. <a href="projetos.html" class="link-gold">Criar projeto</a></p>';
+
+    document.getElementById('dPayments').innerHTML = (c.payments||[]).map(p => `
+      <div class="timeline-item">
+        <div class="timeline-dot"></div>
+        <div style="flex:1;">
+          <div class="t">${kz(p.amount)} <span style="color:var(--text-faint); font-weight:400;">— ${p.method}</span></div>
+          <div class="d">${new Date(p.paid_at).toLocaleDateString('pt-PT',{day:'2-digit',month:'short',year:'numeric'})}</div>
+        </div>
+        <span class="pill ${p.status==='ok'?'ok':'bad'}">${p.status==='ok' ? 'Confirmado' : 'Pendente'}</span>
+      </div>`).join('') || '<p style="color:var(--text-dim); font-size:13px;">Nenhum pagamento registado.</p>';
+
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === activeTabKey));
+    document.querySelectorAll('.tab-panel').forEach(p => {
+      p.style.display = (p.dataset.panel === activeTabKey) ? 'block' : 'none';
+    });
+
+    drawer.classList.add('open');
+    drawerOverlay.classList.add('open');
+  }
+
+  function refreshDrawerIfOpen(){
+    if(openClientId !== null && CLIENTS.find(x => x.id === openClientId)) openDrawer(openClientId);
+  }
+
+  function closeDrawerFn(){
+    drawer.classList.remove('open');
+    drawerOverlay.classList.remove('open');
+    openClientId = null;
+  }
+  document.getElementById('closeDrawer').addEventListener('click', closeDrawerFn);
+  drawerOverlay.addEventListener('click', closeDrawerFn);
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const key = tab.dataset.tab;
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.style.display = (p.dataset.panel === key) ? 'block' : 'none';
+      });
+    });
+  });
+
+  document.getElementById('archiveClientBtn').addEventListener('click', async () => {
+    const c = CLIENTS.find(x => x.id === openClientId);
+    if(!c) return;
+    if(!confirm(`Arquivar ${c.name}? O cliente passará a Inactivo.`)) return;
+    try{
+      await ClientsAPI.archive(c.id);
+      closeDrawerFn();
+      await loadClients();
+      showToast(`${c.name} foi arquivado.`, 'success');
+    }catch(err){
+      showToast(err.message || 'Erro ao arquivar cliente.', 'error');
+    }
+  });
+
+  document.getElementById('addPaymentBtn').addEventListener('click', () => {
+    document.getElementById('pAmount').value = '';
+    document.getElementById('pMethod').selectedIndex = 0;
+    document.getElementById('pDate').valueAsDate = new Date();
+    paymentOverlay.classList.add('open');
+  });
+
+  /* ---------- Modal: novo cliente / editar cliente ---------- */
+  const newClientOverlay = document.getElementById('newClientOverlay');
+  const clientModalTitle = document.getElementById('clientModalTitle');
+  const saveClientBtn = document.getElementById('saveClientBtn');
+  let editingId = null;
+
+  function openCreateModal(){
+    editingId = null;
+    clientModalTitle.textContent = 'Novo cliente';
+    saveClientBtn.querySelector('.btn-label').textContent = 'Guardar cliente';
+    document.getElementById('newClientForm').reset();
+    newClientOverlay.classList.add('open');
+  }
+
+  function openEditModal(c){
+    editingId = c.id;
+    clientModalTitle.textContent = 'Editar cliente';
+    saveClientBtn.querySelector('.btn-label').textContent = 'Guardar alterações';
+    document.getElementById('ncName').value = c.name;
+    document.getElementById('ncCompany').value = c.company === '—' ? '' : c.company;
+    document.getElementById('ncNif').value = c.nif === '—' ? '' : c.nif;
+    document.getElementById('ncPhone').value = c.phone === '—' ? '' : c.phone;
+    document.getElementById('ncEmail').value = c.email === '—' ? '' : c.email;
+    document.getElementById('ncAddress').value = c.address === '—' ? '' : c.address;
+    document.getElementById('ncNotes').value = c.notes || '';
+    newClientOverlay.classList.add('open');
+  }
+
+  document.getElementById('newClientBtn').addEventListener('click', openCreateModal);
+  document.getElementById('editClientBtn').addEventListener('click', () => {
+    const c = CLIENTS.find(x => x.id === openClientId);
+    if(c) openEditModal(c);
+  });
+  document.querySelectorAll('[data-close-modal]').forEach(el => el.addEventListener('click', () => newClientOverlay.classList.remove('open')));
+
+  document.getElementById('saveClientBtn').addEventListener('click', async () => {
+    const name = document.getElementById('ncName').value.trim();
+    if(!name){ showToast('Por favor, indique o nome do cliente.', 'error'); return; }
+
+    const fields = {
+      name,
+      company: document.getElementById('ncCompany').value.trim() || '—',
+      phone: document.getElementById('ncPhone').value.trim() || '—',
+      email: document.getElementById('ncEmail').value.trim() || '—',
+      nif: document.getElementById('ncNif').value.trim() || '—',
+      address: document.getElementById('ncAddress').value.trim() || '—',
+      notes: document.getElementById('ncNotes').value.trim(),
+    };
+
+    saveClientBtn.classList.add('is-loading');
+    try{
+      if(editingId !== null){
+        await ClientsAPI.update(editingId, fields);
+        newClientOverlay.classList.remove('open');
+        await loadClients();
+        showToast(`Dados de ${fields.name} actualizados.`, 'success');
+      } else {
+        await ClientsAPI.create({ ...fields, status: 'ativo' });
+        newClientOverlay.classList.remove('open');
+        await loadClients();
+        showToast(`${fields.name} adicionado com sucesso.`, 'success');
+      }
+    }catch(err){
+      showToast(err.message || 'Erro ao guardar cliente.', 'error');
+    }finally{
+      saveClientBtn.classList.remove('is-loading');
+    }
+  });
+
+  /* ---------- Modal: registar pagamento ---------- */
+  const paymentOverlay = document.getElementById('paymentOverlay');
+  document.querySelectorAll('[data-close-payment]').forEach(el => el.addEventListener('click', () => paymentOverlay.classList.remove('open')));
+
+  document.getElementById('savePaymentBtn').addEventListener('click', async () => {
+    const c = CLIENTS.find(x => x.id === openClientId);
+    if(!c) return;
+    const amount = parseFloat(document.getElementById('pAmount').value);
+    if(!amount || amount <= 0){ showToast('Indique um valor válido.', 'error'); return; }
+    const method = document.getElementById('pMethod').value;
+    const rawDate = document.getElementById('pDate').value;
+
+    try{
+      await PaymentsAPI.create({
+        client_id: c.id,
+        amount,
+        method,
+        paid_at: rawDate || new Date().toISOString().slice(0,10),
+        status: 'ok'
+      });
+      paymentOverlay.classList.remove('open');
+      await loadClients();
+      showToast(`Pagamento de ${kz(amount)} registado para ${c.name}.`, 'success');
+    }catch(err){
+      showToast(err.message || 'Erro ao registar pagamento.', 'error');
+    }
+  });
+
+  await loadClients();
+})();
+</script>
+</body>
+</html>

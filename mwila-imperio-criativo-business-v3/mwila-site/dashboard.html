@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dashboard — Mwila Império Criativo Business</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div class="app">
+  <div id="sidebarSlot"></div>
+
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Visão geral</span>
+          <h1 id="greeting">Bom dia</h1>
+          <p id="todayLabel">A carregar dados da sua empresa…</p>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button class="btn btn-outline" id="exportBtn">Exportar relatório</button>
+          <button class="btn btn-gold" id="addProjectBtn">Novo Projeto</button>
+        </div>
+      </div>
+
+      <div class="grid-kpi">
+        <div class="kpi">
+          <div class="label" id="kpiIcon1">Receita do mês</div>
+          <div class="value" id="kpiRevenue">—</div>
+          <div class="delta" id="kpiRevenueDelta"></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Clientes</div>
+          <div class="value" id="kpiClients">—</div>
+          <div class="delta" id="kpiClientsDelta"></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Projetos activos</div>
+          <div class="value" id="kpiProjects">—</div>
+          <div class="delta" id="kpiProjectsDelta"></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Clientes em atraso</div>
+          <div class="value" id="kpiOverdue">—</div>
+          <div class="delta down" id="kpiOverdueDelta"></div>
+        </div>
+      </div>
+
+      <div class="panel-row">
+        <div class="card">
+          <div class="panel-head">
+            <h3>Receita — últimos 6 meses</h3>
+            <span class="tag">Kz</span>
+          </div>
+          <canvas id="revenueChart" height="150"></canvas>
+        </div>
+        <div class="card">
+          <div class="panel-head">
+            <h3>Métodos de pagamento</h3>
+            <span class="tag">Este mês</span>
+          </div>
+          <canvas id="paymentChart" height="150"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-row" style="grid-template-columns:1fr 1fr;">
+        <div class="card">
+          <div class="panel-head">
+            <h3>Clientes em destaque</h3>
+            <a href="clientes.html" class="link-gold" style="font-size:12px;">Ver todos →</a>
+          </div>
+          <table>
+            <thead><tr><th>Cliente</th><th>Faturado</th><th>Estado</th></tr></thead>
+            <tbody id="topClientsBody"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="panel-head">
+            <h3>Projetos recentes</h3>
+            <a href="projetos.html" class="link-gold" style="font-size:12px;">Ver todos →</a>
+          </div>
+          <div id="recentProjects"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="db.js"></script>
+<script>
+(async function(){
+  document.getElementById('sidebarSlot').outerHTML = renderSidebar('dashboard');
+  document.getElementById('topbarSlot').outerHTML = renderTopbar();
+  const shell = await initAppShell();
+  if(!shell) return;
+
+  const hour = new Date().getHours();
+  const greetWord = hour < 12 ? 'Bom dia' : (hour < 19 ? 'Boa tarde' : 'Boa noite');
+  const firstName = (shell.profile?.full_name || '').split(' ')[0] || '';
+  document.getElementById('greeting').textContent = firstName ? `${greetWord}, ${firstName}` : greetWord;
+  document.getElementById('todayLabel').textContent = 'Aqui está o resumo da sua empresa hoje, ' +
+    new Date().toLocaleDateString('pt-PT', { day:'2-digit', month:'long', year:'numeric' }) + '.';
+
+  document.getElementById('addProjectBtn').addEventListener('click', () => {
+    window.location.href = 'projetos.html?novo=1';
+  });
+
+  let clients = [], projects = [], summary = null;
+
+  try{
+    [clients, projects, summary] = await Promise.all([
+      ClientsAPI.list(),
+      ProjectsAPI.list(),
+      DashboardAPI.summary()
+    ]);
+  }catch(err){
+    showToast(err.message || 'Erro ao carregar dados do painel.', 'error');
+  }
+
+  document.getElementById('kpiRevenue').textContent = kz(summary?.revenueThisMonth || 0);
+  document.getElementById('kpiRevenueDelta').textContent = 'Pagamentos confirmados este mês';
+  document.getElementById('kpiClients').textContent = summary?.clientsTotal ?? clients.length;
+  document.getElementById('kpiClientsDelta').textContent = 'Clientes registados';
+  document.getElementById('kpiProjects').textContent = (projects || []).filter(p => !['Concluído','Cancelado'].includes(p.status)).length;
+  document.getElementById('kpiProjectsDelta').textContent = kz(summary?.pendingValue || 0) + ' em curso';
+  document.getElementById('kpiOverdue').textContent = summary?.overdueClients ?? 0;
+  document.getElementById('kpiOverdueDelta').textContent = (summary?.overdueClients ? summary.overdueClients + ' com saldo em atraso' : 'Nenhum em atraso');
+
+  const topClients = [...clients].sort((a,b) => {
+    const billedA = (a.payments||[]).reduce((s,p)=>s+Number(p.amount),0);
+    const billedB = (b.payments||[]).reduce((s,p)=>s+Number(p.amount),0);
+    return billedB - billedA;
+  }).slice(0,5);
+
+  const STATUS_PILL = { ativo:'ok', atraso:'bad', inativo:'mute' };
+  const STATUS_LABEL = { ativo:'Em dia', atraso:'Em atraso', inativo:'Inactivo' };
+  document.getElementById('topClientsBody').innerHTML = topClients.length ? topClients.map(c => {
+    const billed = (c.payments||[]).reduce((s,p)=>s+Number(p.amount),0);
+    return `<tr><td>${c.name}</td><td style="font-family:var(--font-mono)">${kz(billed)}</td><td><span class="pill ${STATUS_PILL[c.status]}">${STATUS_LABEL[c.status]}</span></td></tr>`;
+  }).join('') : `<tr><td colspan="3" style="color:var(--text-dim); padding:16px 0;">Ainda sem clientes — <a href="clientes.html" class="link-gold">adicione o primeiro</a>.</td></tr>`;
+
+  const recent = [...projects].slice(0,5);
+  document.getElementById('recentProjects').innerHTML = recent.length ? recent.map(p => `
+    <div class="timeline-item">
+      <div class="timeline-dot"></div>
+      <div style="flex:1;">
+        <div class="t">${p.name}${p.clients ? ' — ' + p.clients.name : ''}</div>
+        <div class="d">${kz(p.value)}</div>
+      </div>
+      <span class="pill ${p.status==='Concluído'?'ok':(p.status==='Cancelado'?'bad':'warn')}">${p.status}</span>
+    </div>`).join('') : `<p style="color:var(--text-dim); font-size:13px;">Ainda sem projetos — <a href="projetos.html" class="link-gold">crie o primeiro</a>.</p>`;
+
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    if(!clients.length && !projects.length){ showToast('Não há dados para exportar ainda.', 'error'); return; }
+    const rows = [['Tipo','Nome','Empresa/Cliente','Valor (Kz)','Estado']];
+    clients.forEach(c => rows.push(['Cliente', c.name, c.company, (c.payments||[]).reduce((s,p)=>s+Number(p.amount),0), c.status]));
+    projects.forEach(p => rows.push(['Projeto', p.name, p.clients?.name || '', p.value, p.status]));
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type:'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `relatorio-mwila-${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    showToast('Relatório exportado com sucesso.', 'success');
+  });
+
+  Chart.defaults.color = '#9A9A96';
+  Chart.defaults.font.family = "Inter";
+
+  const monthLabels = [];
+  const monthTotals = [];
+  const now = new Date();
+  for(let i=5;i>=0;i--){
+    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+    monthLabels.push(d.toLocaleDateString('pt-PT',{month:'short'}));
+    monthTotals.push(0);
+  }
+  // totais mensais a partir dos pagamentos dos clientes (já carregados, sem query extra)
+  const allPayments = clients.flatMap(c => (c.payments||[]).map(p => ({...p})));
+  monthLabels.forEach((label, idx) => {
+    const d = new Date(now.getFullYear(), now.getMonth()-(5-idx), 1);
+    monthTotals[idx] = allPayments.filter(p => {
+      const pd = new Date(p.paid_at);
+      return pd.getMonth() === d.getMonth() && pd.getFullYear() === d.getFullYear();
+    }).reduce((s,p)=>s+Number(p.amount),0);
+  });
+
+  new Chart(document.getElementById('revenueChart'), {
+    type:'line',
+    data:{
+      labels: monthLabels,
+      datasets:[
+        { label:'Receita', data: monthTotals, borderColor:'#D4AF37', backgroundColor:'rgba(212,175,55,0.12)', fill:true, tension:0.4, pointRadius:0, borderWidth:2 },
+      ]
+    },
+    options:{
+      plugins:{ legend:{ labels:{ boxWidth:10, usePointStyle:true } } },
+      scales:{
+        x:{ grid:{ color:'rgba(255,255,255,0.04)' } },
+        y:{ grid:{ color:'rgba(255,255,255,0.04)' }, ticks:{ callback:(v)=> (v/1000000)+'M' } }
+      }
+    }
+  });
+
+  const methodEntries = Object.entries(summary?.paymentsByMethod || {});
+  new Chart(document.getElementById('paymentChart'), {
+    type:'doughnut',
+    data:{
+      labels: methodEntries.length ? methodEntries.map(e=>e[0]) : ['Sem pagamentos ainda'],
+      datasets:[{ data: methodEntries.length ? methodEntries.map(e=>e[1]) : [1], backgroundColor:['#D4AF37','#E6C55A','#8a742a','#5FBF8A','#3a3a3a','#6b5b1a'], borderColor:'#202020', borderWidth:3 }]
+    },
+    options:{ plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, usePointStyle:true, font:{ size:11 } } } }, cutout:'68%' }
+  });
+})();
+</script>
+</body>
+</html>

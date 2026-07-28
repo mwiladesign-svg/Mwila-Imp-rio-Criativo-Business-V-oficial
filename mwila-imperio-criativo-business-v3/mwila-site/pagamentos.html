@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-AO">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pagamentos — Mwila Império Criativo Business</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div class="app">
+  <div id="sidebarSlot"></div>
+
+  <div class="main">
+    <div id="topbarSlot"></div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Fluxo de caixa</span>
+          <h1>Pagamentos</h1>
+          <p>Todos os pagamentos registados, por cliente e por projeto.</p>
+        </div>
+        <button class="btn btn-gold" id="newPaymentBtn"></button>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-pill"><b id="statCount">0</b> pagamentos</div>
+        <div class="stat-pill"><b id="statMonth">0 Kz</b> recebidos este mês</div>
+        <div class="stat-pill"><b id="statTotal">0 Kz</b> no total</div>
+        <div class="stat-pill"><b id="statFailed">0</b> falhados</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="paymentSearch" placeholder="Pesquisar por cliente ou projeto…" />
+        </div>
+        <button class="chip-filter active" data-filter="todos">Todos</button>
+        <button class="chip-filter" data-filter="ok">Confirmados</button>
+        <button class="chip-filter" data-filter="bad">Falhados</button>
+      </div>
+
+      <div class="card" style="padding:8px 20px 4px;">
+        <table>
+          <thead>
+            <tr><th>Data</th><th>Cliente</th><th>Projeto</th><th>Valor</th><th>Método</th><th>Estado</th><th></th></tr>
+          </thead>
+          <tbody id="paymentsBody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="emptyState" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+        <h4 id="emptyTitle">Nenhum pagamento encontrado</h4>
+        <p id="emptyText">Ajuste a pesquisa ou o filtro seleccionado.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL: NOVO / EDITAR PAGAMENTO ===================== -->
+<div class="overlay" id="paymentOverlay">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-head">
+      <h2 id="paymentModalTitle">Registar pagamento</h2>
+      <button class="close-x" data-close-modal></button>
+    </div>
+    <div class="modal-body">
+      <form id="paymentForm">
+        <div class="form-grid">
+          <div class="field full">
+            <label>Cliente *</label>
+            <select id="pyClient" required>
+              <option value="">Seleccione um cliente</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label>Projeto</label>
+            <select id="pyProject">
+              <option value="">Sem projeto associado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Valor (Kz) *</label>
+            <input type="number" id="pyAmount" min="1" required placeholder="Ex: 150000" />
+          </div>
+          <div class="field">
+            <label>Método *</label>
+            <select id="pyMethod">
+              <option>Transferência</option>
+              <option>Multicaixa Express</option>
+              <option>Dinheiro</option>
+              <option>Afrimoney</option>
+              <option>Unitel Money</option>
+              <option>PayPal</option>
+              <option>Outros</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Data *</label>
+            <input type="date" id="pyDate" required />
+          </div>
+          <div class="field">
+            <label>Estado</label>
+            <select id="pyStatus">
+              <option value="ok">Confirmado</option>
+              <option value="bad">Falhado</option>
+            </select>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-danger-ghost" id="deletePaymentBtn" style="display:none; margin-right:auto;">Eliminar</button>
+      <button class="btn btn-outline" data-close-modal>Cancelar</button>
+      <button class="btn btn-gold" id="savePaymentBtn"><span class="btn-label">Confirmar pagamento</span></button>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="db.js"></script>
+<script>
+(async function(){
+  document.getElementById('sidebarSlot').outerHTML = renderSidebar('pagamentos');
+  document.getElementById('topbarSlot').outerHTML = renderTopbar('Pesquisar pagamentos…');
+  const shell = await initAppShell();
+  if(!shell) return;
+
+  document.getElementById('newPaymentBtn').innerHTML = ICONS.plus + ' Novo Pagamento';
+  document.querySelector('#paymentOverlay .close-x').innerHTML = ICONS.x;
+
+  let PAYMENTS = [];
+  let CLIENTS = [];
+  let PROJECTS = [];
+  let currentFilter = 'todos';
+  let currentQuery = '';
+
+  async function loadAll(){
+    try{
+      [PAYMENTS, CLIENTS, PROJECTS] = await Promise.all([PaymentsAPI.list(), ClientsAPI.list(), ProjectsAPI.list()]);
+    }catch(err){
+      showToast(err.message || 'Erro ao carregar pagamentos.', 'error');
+      PAYMENTS = []; CLIENTS = []; PROJECTS = [];
+    }
+    populateClientSelect();
+    updateStats();
+    renderTable();
+  }
+
+  function populateClientSelect(){
+    const select = document.getElementById('pyClient');
+    select.innerHTML = '<option value="">Seleccione um cliente</option>' +
+      CLIENTS.map(c => `<option value="${c.id}">${c.name}${c.company && c.company!=='—' ? ' — ' + c.company : ''}</option>`).join('');
+  }
+
+  function populateProjectSelect(clientId){
+    const select = document.getElementById('pyProject');
+    const relevant = clientId ? PROJECTS.filter(p => p.client_id === clientId) : PROJECTS;
+    select.innerHTML = '<option value="">Sem projeto associado</option>' +
+      relevant.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  }
+
+  document.getElementById('pyClient').addEventListener('change', (e) => {
+    populateProjectSelect(e.target.value);
+  });
+
+  function updateStats(){
+    const now = new Date();
+    const okPayments = PAYMENTS.filter(p => p.status !== 'bad');
+    const thisMonth = okPayments.filter(p => {
+      const d = new Date(p.paid_at);
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    });
+    document.getElementById('statCount').textContent = PAYMENTS.length;
+    document.getElementById('statMonth').textContent = kz(thisMonth.reduce((s,p)=>s+Number(p.amount),0));
+    document.getElementById('statTotal').textContent = kz(okPayments.reduce((s,p)=>s+Number(p.amount),0));
+    document.getElementById('statFailed').textContent = PAYMENTS.filter(p => p.status === 'bad').length;
+  }
+
+  function renderTable(){
+    const term = currentQuery.trim().toLowerCase();
+    const filtered = PAYMENTS.filter(p => {
+      const matchesFilter = currentFilter === 'todos' || p.status === currentFilter;
+      const matchesTerm = !term ||
+        (p.clients?.name || '').toLowerCase().includes(term) ||
+        (p.projects?.name || '').toLowerCase().includes(term);
+      return matchesFilter && matchesTerm;
+    });
+
+    const body = document.getElementById('paymentsBody');
+    const empty = document.getElementById('emptyState');
+    const table = document.querySelector('.card');
+
+    if(PAYMENTS.length === 0){
+      document.getElementById('emptyTitle').textContent = 'Ainda não há pagamentos';
+      document.getElementById('emptyText').textContent = 'Registe o primeiro pagamento para começar a acompanhar o caixa da empresa.';
+    } else {
+      document.getElementById('emptyTitle').textContent = 'Nenhum pagamento encontrado';
+      document.getElementById('emptyText').textContent = 'Ajuste a pesquisa ou o filtro seleccionado.';
+    }
+
+    if(filtered.length === 0){
+      table.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    table.style.display = 'block';
+    empty.style.display = 'none';
+
+    body.innerHTML = filtered.map(p => `
+      <tr data-id="${p.id}" style="cursor:pointer;">
+        <td>${new Date(p.paid_at+'T00:00:00').toLocaleDateString('pt-PT',{day:'2-digit',month:'short',year:'numeric'})}</td>
+        <td>${p.clients ? p.clients.name : '—'}</td>
+        <td>${p.projects ? p.projects.name : '<span style="color:var(--text-faint);">—</span>'}</td>
+        <td style="font-family:var(--font-mono);">${kz(p.amount)}</td>
+        <td>${p.method}</td>
+        <td><span class="pill ${p.status === 'bad' ? 'bad' : 'ok'}">${p.status === 'bad' ? 'Falhado' : 'Confirmado'}</span></td>
+        <td style="text-align:right;">
+          <button class="icon-btn row-delete" title="Eliminar" data-id="${p.id}">${ICONS.trash}</button>
+        </td>
+      </tr>`).join('');
+
+    body.querySelectorAll('tr').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if(e.target.closest('.row-delete')) return;
+        openEditModal(PAYMENTS.find(p => p.id === row.dataset.id));
+      });
+    });
+    body.querySelectorAll('.row-delete').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const p = PAYMENTS.find(x => x.id === btn.dataset.id);
+        if(!confirm(`Eliminar o pagamento de ${kz(p.amount)} de ${p.clients?.name || 'cliente'}? Esta acção não pode ser desfeita.`)) return;
+        try{
+          await PaymentsAPI.remove(p.id);
+          await loadAll();
+          showToast('Pagamento eliminado.', 'success');
+        }catch(err){
+          showToast(err.message || 'Erro ao eliminar pagamento.', 'error');
+        }
+      });
+    });
+  }
+
+  document.getElementById('paymentSearch').addEventListener('input', (e) => {
+    currentQuery = e.target.value;
+    renderTable();
+  });
+
+  document.querySelectorAll('.chip-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      renderTable();
+    });
+  });
+
+  /* ---------- Modal: criar / editar ---------- */
+  const overlay = document.getElementById('paymentOverlay');
+  const modalTitle = document.getElementById('paymentModalTitle');
+  const saveBtn = document.getElementById('savePaymentBtn');
+  const deleteBtn = document.getElementById('deletePaymentBtn');
+  let editingId = null;
+
+  function openCreateModal(){
+    editingId = null;
+    modalTitle.textContent = 'Registar pagamento';
+    saveBtn.querySelector('.btn-label').textContent = 'Confirmar pagamento';
+    deleteBtn.style.display = 'none';
+    document.getElementById('paymentForm').reset();
+    populateProjectSelect('');
+    document.getElementById('pyDate').value = new Date().toISOString().slice(0,10);
+    document.getElementById('pyStatus').value = 'ok';
+    overlay.classList.add('open');
+  }
+
+  function openEditModal(p){
+    if(!p) return;
+    editingId = p.id;
+    modalTitle.textContent = 'Editar pagamento';
+    saveBtn.querySelector('.btn-label').textContent = 'Guardar alterações';
+    deleteBtn.style.display = 'inline-flex';
+    document.getElementById('pyClient').value = p.client_id || '';
+    populateProjectSelect(p.client_id || '');
+    document.getElementById('pyProject').value = p.project_id || '';
+    document.getElementById('pyAmount').value = p.amount;
+    document.getElementById('pyMethod').value = p.method;
+    document.getElementById('pyDate').value = p.paid_at;
+    document.getElementById('pyStatus').value = p.status;
+    overlay.classList.add('open');
+  }
+
+  document.getElementById('newPaymentBtn').addEventListener('click', openCreateModal);
+  document.querySelectorAll('[data-close-modal]').forEach(el => el.addEventListener('click', () => overlay.classList.remove('open')));
+
+  document.getElementById('savePaymentBtn').addEventListener('click', async () => {
+    const clientId = document.getElementById('pyClient').value;
+    const amount = parseFloat(document.getElementById('pyAmount').value);
+    const paidAt = document.getElementById('pyDate').value;
+    if(!clientId){ showToast('Seleccione um cliente.', 'error'); return; }
+    if(!amount || amount <= 0){ showToast('Indique um valor válido.', 'error'); return; }
+    if(!paidAt){ showToast('Indique a data do pagamento.', 'error'); return; }
+
+    const fields = {
+      client_id: clientId,
+      project_id: document.getElementById('pyProject').value || null,
+      amount,
+      method: document.getElementById('pyMethod').value,
+      paid_at: paidAt,
+      status: document.getElementById('pyStatus').value,
+    };
+
+    saveBtn.classList.add('is-loading');
+    try{
+      if(editingId){
+        await PaymentsAPI.update(editingId, fields);
+        showToast('Pagamento actualizado.', 'success');
+      } else {
+        await PaymentsAPI.create(fields);
+        showToast('Pagamento registado.', 'success');
+      }
+      overlay.classList.remove('open');
+      await loadAll();
+    }catch(err){
+      showToast(err.message || 'Erro ao guardar pagamento.', 'error');
+    }finally{
+      saveBtn.classList.remove('is-loading');
+    }
+  });
+
+  deleteBtn.addEventListener('click', async () => {
+    if(!editingId) return;
+    const p = PAYMENTS.find(x => x.id === editingId);
+    if(!confirm(`Eliminar este pagamento? Esta acção não pode ser desfeita.`)) return;
+    try{
+      await PaymentsAPI.remove(editingId);
+      overlay.classList.remove('open');
+      await loadAll();
+      showToast('Pagamento eliminado.', 'success');
+    }catch(err){
+      showToast(err.message || 'Erro ao eliminar pagamento.', 'error');
+    }
+  });
+
+  await loadAll();
+})();
+</script>
+</body>
+</html>
